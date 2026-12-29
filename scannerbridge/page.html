@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scanner</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light dark; --bg:#f3f5f4; --card:#fff; --text:#1c2422; --soft:#5b6764; --line:#d6dddb; --main:#0b6b5c; --on:#fff; --bad:#b3261e; --good:#1a7f4b; --wait:#8a5a00 }
+@media (prefers-color-scheme: dark) { :root { --bg:#121716; --card:#1b2220; --text:#e6ecea; --soft:#9aa8a4; --line:#33403c; --main:#5cc9b4; --on:#06231d; --bad:#ff8a80; --good:#6fd39b; --wait:#f0c060 } }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,sans-serif }
+main { max-width:44rem; margin:0 auto; padding:1.5rem 1rem 4rem }
+h1 { font-size:1.5rem; margin:0 0 1rem } h2 { font-size:1.1rem; margin:0 0 .75rem }
+section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:1.1rem; margin-bottom:1rem }
+.row { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap }
+.status { display:grid; grid-template-columns:7rem 1fr; gap:.4rem .8rem; margin:0 0 1rem } .status dt { color:var(--soft) } .status dd { margin:0; overflow-wrap:anywhere }
+.good { color:var(--good) } .bad { color:var(--bad) } .wait { color:var(--wait) } .soft { color:var(--soft); font-size:.9rem }
+label { display:block; margin:.8rem 0 .25rem; font-weight:600 } label.tick { font-weight:400; display:flex; gap:.5rem; align-items:center }
+input[type=text],input[type=password],select { width:100%; padding:.55rem .65rem; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:7px }
+select { width:auto }
+button { font:inherit; padding:.5rem .95rem; border-radius:7px; border:1px solid var(--line); background:transparent; color:inherit; cursor:pointer }
+button.main { background:var(--main); border-color:var(--main); color:var(--on); font-weight:600 } button:disabled { opacity:.5; cursor:default }
+:focus-visible { outline:2px solid var(--main); outline-offset:2px }
+code { background:var(--bg); padding:.1rem .3rem; border-radius:4px; overflow-wrap:anywhere } a { color:var(--main) }
+ul.list { list-style:none; margin:.5rem 0 0; padding:0 } ul.list li { border-top:1px solid var(--line); padding:.55rem 0; overflow-wrap:anywhere }
+#message { position:sticky; top:0; z-index:1; padding:.7rem 1rem; border-radius:8px; background:var(--card); border:1px solid var(--bad); margin-bottom:1rem }
+[hidden] { display:none !important } ol { padding-left:1.3rem } ol li { margin:.3rem 0 }
+</style>
+</head>
+<body>
+<main>
+<h1>Scanner</h1>
+<div id="message" role="alert" hidden></div>
+
+<section>
+  <dl class="status">
+    <dt>Scanner</dt><dd id="scanner">…</dd>
+    <dt>Google Drive</dt><dd id="drive">…</dd>
+    <dt>Saves to</dt><dd id="saves">…</dd>
+  </dl>
+  <div class="row"><button class="main" id="scan">Scan to Google Drive</button><button id="check">Check Google Drive</button></div>
+  <p class="soft">The button on the scanner does the same. It only scans if Google Drive is ready to take the PDF.</p>
+</section>
+
+<section>
+  <h2>Where scans go</h2>
+  <div id="folder-part">
+    <div class="row"><span>Folder: <strong id="folder">none</strong></span><button id="choose">Choose folder</button><button id="new">Create folder</button></div>
+    <p class="soft">You choose the folder on Google's own page. The bridge can only see that folder and what it has made itself.</p>
+  </div>
+  <label for="path">Save path in that folder</label>
+  <input type="text" id="path" spellcheck="false" autocomplete="off">
+  <p class="soft" id="preview"></p>
+  <p class="soft">Use / for folders, and {year} {month} {day} {hour} {minute} {second} {date} {time}. Folders that don't exist are made.</p>
+  <h2>How it scans</h2>
+  <div class="row">
+    <select id="mode" aria-label="Color"><option value="color">Color</option><option value="gray">Grayscale</option></select>
+    <select id="dpi" aria-label="Resolution"><option>150</option><option>200</option><option>300</option><option>600</option></select> dpi
+  </div>
+  <label class="tick"><input type="checkbox" id="duplex"> Both sides</label>
+  <label class="tick"><input type="checkbox" id="skip_blank"> Leave out blank pages</label>
+  <p><button class="main" id="save">Save</button> <span id="saved" class="good" role="status"></span></p>
+</section>
+
+<section>
+  <h2>Latest scans</h2>
+  <ul class="list" id="history"></ul>
+</section>
+
+<section>
+  <h2>Google account</h2>
+  <div id="connected" hidden><p>Connected<span id="account"></span>.</p><button id="disconnect">Disconnect</button></div>
+  <details id="setup">
+    <summary>Google client</summary>
+    <ol>
+      <li>In the <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Google Cloud console</a>, make a project.</li>
+      <li>Switch on the <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noreferrer">Google Drive API</a> and the <a href="https://console.cloud.google.com/apis/library/picker.googleapis.com" target="_blank" rel="noreferrer">Google Picker API</a>.</li>
+      <li>Set up the <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noreferrer">Google Auth Platform</a>. With Google Workspace choose “Internal”. Otherwise choose “External”, and then “Publish app” under Audience: while it is in “Testing”, Google ends the access every 7 days.</li>
+      <li>Under <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">Clients</a>, make one of the type “Web application” with this authorized redirect URI: <code id="redirect"></code></li>
+      <li>Enter its ID and secret here. For an “External” app, Google then warns that it has not verified it: that is your own app, so choose Advanced and go on.</li>
+    </ol>
+    <label for="client_id">Client ID</label><input type="text" id="client_id" spellcheck="false" autocomplete="off">
+    <label for="client_secret">Client secret</label><input type="password" id="client_secret" autocomplete="off">
+  </details>
+  <p class="soft">Google asks for your permission, and then for the folder that scans go to.</p>
+  <div id="paste" hidden>
+    <ol>
+      <li>Go through Google's page, which opens in a new tab.</li>
+      <li>In the end the browser says that it can't open <code>localhost</code>. That is right: copy the whole address of that page.</li>
+      <li>Paste it here.</li>
+    </ol>
+    <label for="address">Address of the page that did not open</label><input type="text" id="address" spellcheck="false" autocomplete="off">
+    <p><button class="main" id="finish">Finish</button></p>
+  </div>
+  <div class="row"><button class="main" id="connect">Connect Google Drive</button><button id="connect-only">Connect without choosing a folder</button></div>
+</section>
+
+<section>
+  <h2>From outside the LAN</h2>
+  <p id="outside"></p>
+  <div id="outside-part"><label for="password">New password</label><input type="password" id="password" autocomplete="new-password">
+  <p><button id="set-password">Set password</button> <button id="no-password">Remove password</button></p></div>
+</section>
+<p class="soft"><a href="https://github.com/smallsam/scannerbridge" target="_blank" rel="noreferrer">Scanner Bridge</a> is not affiliated with PFU, Ricoh, Fujitsu or Google.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let state, first = true;
+function say(text) { $('message').textContent = text || ''; $('message').hidden = !text }
+async function api(path, data) {
+  const r = await fetch('/api/' + path, data === undefined ? {} : { method:'POST', headers:{ 'X-Scanner':'1', 'Content-Type':'application/json' }, body:JSON.stringify(data) });
+  const reply = await r.json().catch(() => ({ error:'The bridge does not answer' }));
+  if (!r.ok) throw new Error(reply.error);
+  return reply;
+}
+function on(id, work) {
+  $(id).addEventListener('click', async () => {
+    say(); $(id).disabled = true;
+    try { await work() } catch (e) { say(e.message) }
+    $(id).disabled = false; if (state) show(state);
+  });
+}
+function put(id, text, kind) { $(id).textContent = text; $(id).className = kind || '' }
+function show(s) {
+  state = s;
+  const { scanner, drive, settings } = s;
+  if (!scanner.ok) put('scanner', scanner.text, 'bad');
+  else if (scanner.busy) put('scanner', scanner.activity || 'Scanning for a computer', 'wait');
+  else put('scanner', 'Ready, ' + (scanner.paper ? 'with paper' : scanner.paper === false ? 'no paper in the feeder' : 'paper not known yet'), 'good');
+  put('drive', drive.text + (s.pending ? ` – ${s.pending} waiting to be uploaded` : ''), drive.ok ? 'good' : 'bad');
+  put('saves', settings.folder_name ? settings.folder_name + '/' + settings.save_path : 'No folder chosen');
+  $('folder').textContent = settings.folder_name || 'none';
+  $('choose').disabled = $('new').disabled = !drive.connected;
+  $('scan').disabled = !scanner.ok || scanner.busy;
+  $('connected').hidden = !drive.connected;
+  $('account').textContent = settings.account ? ' as ' + settings.account : '';
+  $('connect').textContent = drive.connected ? 'Connect again' : 'Connect Google Drive';
+  $('connect-only').hidden = drive.connected;
+  $('redirect').textContent = drive.redirect;
+  $('outside-part').hidden = !s.https;
+  $('outside').textContent = !s.https ? 'Nobody can open this page from outside. That takes https: set DOMAIN for the container.' : s.has_password ? 'Visitors from outside need the password, with any user name.' : 'Nobody can open this page from outside. Set a password to allow it.';
+  $('no-password').hidden = !s.has_password;
+  if (first) {
+    first = false;
+    $('path').value = settings.save_path; $('mode').value = settings.mode; $('dpi').value = settings.dpi;
+    $('duplex').checked = settings.duplex; $('skip_blank').checked = settings.skip_blank;
+    $('client_id').value = settings.client_id; $('setup').open = !s.has_secret;
+    preview();
+  }
+  if (s.has_secret) $('client_secret').placeholder = 'saved';
+  const words = { saved:'Saved', incomplete:'Saved, but incomplete', refused:'Not scanned', failed:'Failed', uploading:'Uploading', waiting:'Waiting', scanning:'Scanning' };
+  const kinds = { saved:'good', refused:'bad', failed:'bad' };
+  $('history').replaceChildren(...s.history.slice(0, 15).map(e => {
+    const li = document.createElement('li'), what = document.createElement('strong'), when = document.createElement('span');
+    what.textContent = words[e.state] || e.state; what.className = kinds[e.state] || 'wait';
+    when.className = 'soft'; when.textContent = ' ' + new Date(e.time).toLocaleString() + (e.pages ? `, ${e.pages} ${e.pages === 1 ? 'page' : 'pages'}` : '');
+    li.append(what, when);
+    if (e.path) {
+      const p = document.createElement(e.link && e.link.startsWith('https://') ? 'a' : 'span');
+      p.textContent = e.path; if (p.tagName === 'A') { p.href = e.link; p.target = '_blank'; p.rel = 'noreferrer' }
+      li.append(document.createElement('br'), p);
+    }
+    if (e.text) { const t = document.createElement('div'); t.className = 'soft'; t.textContent = e.text; li.append(t) }
+    return li;
+  }));
+  if (!s.history.length) { const li = document.createElement('li'); li.className = 'soft'; li.textContent = 'None yet'; $('history').append(li) }
+}
+async function preview() {
+  try { const r = await api('preview', { save_path:$('path').value }); put('preview', 'Now it would be: ' + r.path, 'soft') }
+  catch (e) { put('preview', e.message, 'bad') }
+}
+let typing; $('path').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(preview, 300) });
+on('scan', async () => show(await api('scan', {})));
+on('check', async () => show(await api('check', {})));
+on('choose', async () => { await google('pick') });
+on('new', async () => {
+  const name = prompt('Name of the new folder in My Drive', 'Scans');
+  if (name) show(await api('new-folder', { name }))
+});
+on('save', async () => {
+  show(await api('settings', { save_path:$('path').value, mode:$('mode').value, dpi:+$('dpi').value, duplex:$('duplex').checked, skip_blank:$('skip_blank').checked }));
+  $('saved').textContent = 'Saved'; setTimeout(() => $('saved').textContent = '', 3000);
+});
+async function connect(how) {
+  await api('settings', { client_id:$('client_id').value, client_secret:$('client_secret').value });
+  await google(how);
+}
+async function google(how) {
+  const { url } = await api(how, {});
+  if (!state.drive.redirect.startsWith('http://localhost')) { location.href = url; return }
+  window.open(url, '_blank', 'noreferrer'); $('paste').hidden = false; $('address').value = ''; $('paste').scrollIntoView({ block:'center' });
+}
+on('finish', async () => { show(await api('callback', { address:$('address').value })); $('paste').hidden = true });
+on('connect', () => connect('pick'));
+on('connect-only', () => connect('login')); // for "Create folder" afterwards
+on('disconnect', async () => { if (confirm('Disconnect Google Drive? The scanner then refuses to scan.')) show(await api('disconnect', {})) });
+on('set-password', async () => { if (!$('password').value) throw new Error('Enter a password'); show(await api('settings', { password:$('password').value })); $('password').value = '' });
+on('no-password', async () => show(await api('settings', { password:'' })));
+async function refresh() { try { show(await api('state')) } catch (e) { put('scanner', 'The bridge does not answer', 'bad') } setTimeout(refresh, 2000) }
+refresh();
+</script>
+</body>
+</html>

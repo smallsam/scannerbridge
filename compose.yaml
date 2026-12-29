@@ -1,0 +1,31 @@
+services:
+  scannerbridge:
+    image: ghcr.io/smallsam/scannerbridge:latest
+    container_name: scannerbridge
+    # The scanner's button and the discovery of scanners need the real network
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      SCANNER_IP: ${SCANNER_IP:-}
+      SCANNER_PASSWORD: ${SCANNER_PASSWORD:-}
+      DOMAIN: ${DOMAIN:-}
+      CERTIFICATE: ${CERTIFICATE:-self-signed}
+      ACME_SERVER: ${ACME_SERVER:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      HTTP_PORT: ${HTTP_PORT:-80}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+      ESCL_PORT: ${ESCL_PORT:-8090}
+    # For CERTIFICATE=dns: LEGO_DNS and what your DNS provider needs
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE]
+
+volumes:
+  data:

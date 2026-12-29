@@ -1,0 +1,9 @@
+.git
+.github
+docs
+tests
+data
+.env
+__pycache__
+*.md
+!THIRD-PARTY.md

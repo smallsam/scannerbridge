@@ -1,0 +1,116 @@
+name: Container
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  schedule:
+    # Every week from scratch, so that "latest" has the newest fixes of Debian, Python, Caddy, lego and the libraries
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uvx ruff check .
+      - run: uv run --no-project --python 3.14 --with-requirements requirements.txt --with pytest pytest -q
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build for a try
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+          tags: scannerbridge:try
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Try it, before anybody gets it
+        run: |
+          docker run -d --name try --read-only --tmpfs /tmp --cap-drop ALL \
+            --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add NET_BIND_SERVICE \
+            -e DOMAIN=scanner.example.com -p 8443:443 scannerbridge:try
+          for _ in $(seq 30); do
+            if curl -fsSk --resolve scanner.example.com:8443:127.0.0.1 https://scanner.example.com:8443/ | grep -q "<h1>Scanner</h1>" \
+              && docker exec try python -m scannerbridge health; then ok=1; break; fi
+            sleep 1
+          done
+          docker logs try
+          docker stop try
+          [ "$(docker inspect try --format '{{.State.ExitCode}}')" = 0 ]
+          [ "${ok:-}" = 1 ]
+
+      - name: Sign in to the registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Choose the tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,enable=${{ github.event_name == 'push' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      # The amd64 half is what was tried above, from the cache
+      - name: Build for all and publish
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+
+  # GitHub switches off the schedule of a public repository after 60 days without a commit. This starts the 60 days anew
+  keep-schedule:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/container.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
