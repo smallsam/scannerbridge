@@ -3,4 +3,4 @@ scansnap-bridge @ https://github.com/elte0/scansnack/archive/cf3464f6eed8c9fdb43
 # Ranges, so that the weekly build of the container picks up fixes
 pillow>=13,<14
 requests>=2.32,<3
-zeroconf>=0.151.5,<1
+zeroconf>=0.154.1,<1
