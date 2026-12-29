@@ -2,7 +2,7 @@
 FROM caddy:2 AS caddy
 FROM goacme/lego:v5 AS lego
 
-FROM python:3.14-slim-trixie
+FROM python:3.15-slim-trixie
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends ca-certificates iproute2 tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 scannerbridge && useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir /data --shell /usr/sbin/nologin scannerbridge \
